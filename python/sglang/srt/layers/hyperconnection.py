@@ -12,8 +12,9 @@ from sglang.srt.layers.hc_mix_flydsl import (
     flydsl_hc_mix_weights_supported,
     weight_cache_key,
 )
-from sglang.srt.utils import is_npu
+from sglang.srt.utils import is_musa, is_npu
 
+_is_musa = is_musa()
 _is_npu = is_npu()
 
 
@@ -65,7 +66,7 @@ class GroupedGemmaRMSNorm(nn.Module):
             )
         if (
             self._jit_group_size is not None
-            and x.is_cuda
+            and (x.is_cuda or _is_musa)
             and x.dtype in (torch.bfloat16, torch.float16)
         ):
             from sglang.kernels.ops.layernorm.grouped_gemma_rmsnorm import (
@@ -170,6 +171,7 @@ class GatedResidual(HyperConnectionBase):
             lowrank = self.config.hc_lowrank
             self._jit_mix_ok = (
                 not _is_npu
+                and not _is_musa
                 and torch.cuda.is_available()
                 # The CuTe split-K pair is tcgen05 (sm_100 family) only.
                 and torch.cuda.get_device_capability()[0] == 10
@@ -208,6 +210,7 @@ class GatedResidual(HyperConnectionBase):
                 and self.hidden_size == 2560
                 and config.hc_per_branch_norm
                 and config.params_dtype == torch.bfloat16
+                and not _is_musa
                 and torch.cuda.is_available()
                 and torch.cuda.get_device_capability()[0] == 10
             ):
@@ -440,7 +443,7 @@ class GatedResidual(HyperConnectionBase):
 
         if (
             self._jit_combine_ok
-            and block_output.is_cuda
+            and (block_output.is_cuda or _is_musa)
             and block_output.dtype in (torch.bfloat16, torch.float16)
             and hyper_input.dtype == block_output.dtype
             and hyper_input_normed.dtype == block_output.dtype
