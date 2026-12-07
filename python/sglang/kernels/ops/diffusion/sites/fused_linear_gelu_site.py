@@ -182,7 +182,7 @@ def _site_reject_reason(site: nn.Module) -> str | None:
 
 class _LinearGeluFusion(QualityGatedFusion):
     def mark(self, module: nn.Module, metadata: Any = True) -> None:
-        # Keep existing backend behavior while excluding NPU and MUSA.
+        # The cublasLt GELU epilogue is CUDA-only.
         if platform_key() in ("npu", "musa"):
             return
         super().mark(module, metadata)
