@@ -182,8 +182,8 @@ def _site_reject_reason(site: nn.Module) -> str | None:
 
 class _LinearGeluFusion(QualityGatedFusion):
     def mark(self, module: nn.Module, metadata: Any = True) -> None:
-        # The cublasLt GELU epilogue is CUDA-only.
-        if platform_key() == "cuda":
+        # The cublasLt/hipBLASLt GELU epilogue is available on CUDA and HIP.
+        if platform_key() in ("cuda", "hip"):
             super().mark(module, metadata)
 
     def mount(self, root: nn.Module) -> bool:
