@@ -26,11 +26,7 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
-#if defined(USE_MUSA)
-#include <musa.h>
-#ifndef CUDA_VERSION
-#define CUDA_VERSION 0
-#endif
+#if !defined(USE_ROCM) && !defined(USE_MUSA)
 #include <cuda.h>
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
@@ -60,12 +56,18 @@ inline constexpr auto cudaSuccess = hipSuccess;
 #define cudaDevAttrComputeCapabilityMinor hipDeviceAttributeComputeCapabilityMinor
 #define cudaFuncSetAttribute hipFuncSetAttribute
 #define cudaFuncAttributeMaxDynamicSharedMemorySize hipFuncAttributeMaxDynamicSharedMemorySize
-#else
+#elif defined(USE_MUSA)
+#include <musa.h>
+#ifndef CUDA_VERSION
+#define CUDA_VERSION 0
+#endif
 #include <cuda.h>
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 #include <cuda_fp8.h>
 #include <cuda_runtime.h>
+#else
+#error "Unsupported platform: expected neither, USE_ROCM, or USE_MUSA"
 #endif
 
 namespace sglang {
@@ -112,15 +114,15 @@ using fp32x4_t = float4;
 #endif
 
 // DLPack device type for the current platform
-#if defined(USE_MUSA)
-inline constexpr auto kDLGPU = kDLExtDev;
-inline constexpr auto kDLGPUHost = kDLExtDev;
-#elif !defined(USE_ROCM)
+#if !defined(USE_ROCM) && !defined(USE_MUSA)
 inline constexpr auto kDLGPU = kDLCUDA;
 inline constexpr auto kDLGPUHost = kDLCUDAHost;
-#else
+#elif defined(USE_ROCM)
 inline constexpr auto kDLGPU = kDLROCM;
 inline constexpr auto kDLGPUHost = kDLROCMHost;
+#elif defined(USE_MUSA)
+inline constexpr auto kDLGPU = kDLExtDev;
+inline constexpr auto kDLGPUHost = kDLExtDev;
 #endif
 
 namespace device {
