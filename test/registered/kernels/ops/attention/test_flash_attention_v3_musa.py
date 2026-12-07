@@ -35,11 +35,12 @@ def _varlen_sdpa_reference(
 
 def test_musa_fp32_varlen_attention_matches_reference():
     torch.manual_seed(0)
-    q = torch.randn(5, 2, 4, dtype=torch.float32)
-    k = torch.randn(8, 2, 4, dtype=torch.float32)
-    v = torch.randn(8, 2, 4, dtype=torch.float32)
-    cu_seqlens_q = torch.tensor([0, 2, 5], dtype=torch.int32)
-    cu_seqlens_k = torch.tensor([0, 5, 8], dtype=torch.int32)
+    device = torch.device("cuda")
+    q = torch.randn(5, 2, 4, dtype=torch.float32, device=device)
+    k = torch.randn(8, 2, 4, dtype=torch.float32, device=device)
+    v = torch.randn(8, 2, 4, dtype=torch.float32, device=device)
+    cu_seqlens_q = torch.tensor([0, 2, 5], dtype=torch.int32, device=device)
+    cu_seqlens_k = torch.tensor([0, 5, 8], dtype=torch.int32, device=device)
 
     actual = flash_attn_varlen_func(
         q,
@@ -74,9 +75,10 @@ def test_musa_fp32_varlen_attention_matches_reference():
 
 def test_musa_fp32_batched_attention_matches_reference():
     torch.manual_seed(1)
-    q = torch.randn(2, 3, 2, 4, dtype=torch.float32)
-    k = torch.randn(2, 5, 2, 4, dtype=torch.float32)
-    v = torch.randn(2, 5, 2, 4, dtype=torch.float32)
+    device = torch.device("cuda")
+    q = torch.randn(2, 3, 2, 4, dtype=torch.float32, device=device)
+    k = torch.randn(2, 5, 2, 4, dtype=torch.float32, device=device)
+    v = torch.randn(2, 5, 2, 4, dtype=torch.float32, device=device)
 
     actual = flash_attn_varlen_func(
         q,
@@ -109,7 +111,8 @@ def test_musa_fp32_batched_attention_matches_reference():
 
 
 def test_musa_fp32_varlen_attention_rejects_paged_attention():
-    q = torch.randn(2, 2, 4, dtype=torch.float32)
+    device = torch.device("cuda")
+    q = torch.randn(2, 2, 4, dtype=torch.float32, device=device)
     with pytest.raises(NotImplementedError, match="paged"):
         flash_attn_varlen_func(
             q,
@@ -119,7 +122,7 @@ def test_musa_fp32_varlen_attention_rejects_paged_attention():
             cu_seqlens_k=None,
             seqused_q=None,
             seqused_k=None,
-            page_table=torch.zeros(1, dtype=torch.int32),
+            page_table=torch.zeros(1, dtype=torch.int32, device=device),
             softmax_scale=None,
             causal=False,
             qv=None,
