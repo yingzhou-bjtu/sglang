@@ -387,7 +387,6 @@ jobs:
             echo "::error::Python ${PYTHON_VERSION} did not resolve to an absolute path: ${interpreter}"
             exit 1
           fi
-          # Keep the final symlink so a venv interpreter retains pyvenv.cfg.
           echo "PYTHON=${interpreter}" >> "$GITHUB_ENV"
           "$interpreter" --version
 

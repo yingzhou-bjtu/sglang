@@ -419,7 +419,6 @@ def pack_rows_into_one_buffer(params: list[torch.Tensor]) -> None:
         rows = param.to_local().shape[0] if use_dtensor else param.shape[0]
         local = packed[offset : offset + rows]
         if use_dtensor:
-            # DTensor.data copies. Rebind the local shard to preserve one buffer.
             param._local_tensor = local
         else:
             param.data = local

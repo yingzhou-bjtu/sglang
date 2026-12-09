@@ -34,10 +34,6 @@ OPTIONAL_VENDOR_DISTRIBUTIONS = (
 
 OPTIONAL_STACK_DISTRIBUTIONS = ("setuptools",)
 
-# The MUSA Torch stack keeps NumPy below 2. datasets 4.1 and newer require
-# pyarrow 21 or newer, whose wheels import only with NumPy 2. Keep the last
-# compatible pair in the CI constraints so dependency resolution cannot upgrade
-# into a runtime-incompatible combination.
 NUMPY1_DATASETS_CONSTRAINTS = ("datasets==4.0.0", "pyarrow<16")
 
 # compressed-tensors 0.16+ requires Torch 2.10+, while the older MUSA runner
