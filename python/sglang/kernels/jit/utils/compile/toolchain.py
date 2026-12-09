@@ -23,12 +23,7 @@ from typing import List, Tuple
 import torch
 
 from sglang.kernels.jit.utils.arch import CompileArch, get_compile_arch
-from sglang.kernels.jit.utils.common import (
-    cache_once,
-    is_hip_runtime,
-    is_musa_runtime,
-    is_sail_runtime,
-)
+from sglang.kernels.jit.utils.common import cache_once, is_hip_runtime, is_sail_runtime
 from sglang.srt.environ import envs
 
 logger = logging.getLogger(__name__)
@@ -46,13 +41,6 @@ _SAIL_GPU_ARCHS = (
 
 
 _DEFAULT_CUDA_HOME = "/usr/local/cuda"
-
-_MUSA_CUDA_COMPAT_HEADERS = (
-    "cuda.h",
-    "cuda_bf16.h",
-    "cuda_fp8.h",
-    "cuda_runtime.h",
-)
 
 
 @cache_once
@@ -108,17 +96,6 @@ def cuda_lib_dir() -> str:
 
 
 @cache_once
-def musa_home() -> str:
-    for candidate in (os.environ.get("MUSA_HOME"), "/usr/local/musa"):
-        if candidate and os.path.isfile(os.path.join(candidate, "bin", "mcc")):
-            return candidate
-    mcc_path = shutil.which("mcc")
-    if mcc_path is not None:
-        return os.path.dirname(os.path.dirname(mcc_path))
-    raise RuntimeError("MUSA runtime requested but mcc was not found")
-
-
-@cache_once
 def rocm_home() -> str:
     """ROCm install root, resolved the way tvm-ffi resolves it."""
     return os.environ.get("ROCM_HOME") or os.environ.get("ROCM_PATH") or "/opt/rocm"
@@ -135,8 +112,6 @@ def device_compiler_path() -> str:
         return hgcc_path()
     if is_hip_runtime():
         return os.path.join(rocm_home(), "bin", "hipcc")
-    if is_musa_runtime():
-        return os.path.join(musa_home(), "bin", "mcc")
     return os.path.join(cuda_home(), "bin", "nvcc")
 
 
@@ -247,8 +222,6 @@ def target_flags(arch: CompileArch | None = None) -> List[str]:
     if is_hip_runtime():
         return [f"--offload-arch={gpu_arch_name()}"]
     arch = arch or get_compile_arch()
-    if is_musa_runtime():
-        return [f"--offload-arch=mp_{arch.major}{arch.minor}"]
     target = f"{arch.major}{arch.minor}{arch.suffix}"
     return [f"-gencode=arch=compute_{target},code=sm_{target}"]
 
@@ -266,11 +239,6 @@ def base_cxx_flags() -> List[str]:
 def base_cuda_flags() -> List[str]:
     if is_hip_runtime():
         return ["-fPIC", "-D__HIP_PLATFORM_AMD__=1", "-fno-gpu-rdc"]
-    if is_musa_runtime():
-        flags = ["-fPIC", "-x", "musa"]
-        for header in _MUSA_CUDA_COMPAT_HEADERS:
-            flags.extend(("-include", header))
-        return flags
     return ["-Xcompiler", "-fPIC"]
 
 
@@ -278,10 +246,6 @@ def base_include_paths() -> List[str]:
     includes, _, _ = tvm_ffi_paths()
     if is_hip_runtime():
         return [*includes, f"{rocm_home()}/include"]
-    if is_musa_runtime():
-        from torchada.cuda_compat import cuda_compat_include_dir
-
-        return [cuda_compat_include_dir(), *includes, f"{toolkit_home()}/include"]
     return list(includes)
 
 
@@ -304,8 +268,6 @@ def base_link_flags(*, with_device: bool) -> List[str]:
         ]
     if is_hip_runtime():
         return flags + [f"-L{rocm_home()}/lib", "-lamdhip64"]
-    if is_musa_runtime():
-        return flags + [f"-L{toolkit_home()}/lib", "-lmusart"]
     return flags + [f"-L{cuda_lib_dir()}", _cudart_link_flag()]
 
 
