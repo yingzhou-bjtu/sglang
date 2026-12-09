@@ -8,7 +8,6 @@ from abc import abstractmethod
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
-from torch.distributed.tensor import DTensor
 from torch.nn.parameter import Parameter
 
 from sglang.kernels.kernel_api_logging import wrap_method_with_debug_kernel_once
@@ -399,29 +398,12 @@ def pack_rows_into_one_buffer(params: list[torch.Tensor]) -> None:
     """Move the tensors into consecutive rows of one new buffer and leave each a
     view of its rows, so one GEMM can read them all (``rows_of_one_buffer``).
     Only the views hold the buffer: moving or offloading a layer frees it."""
-    first = params[0]
-    use_dtensor = any(isinstance(param, DTensor) for param in params)
-    if use_dtensor and not all(isinstance(param, DTensor) for param in params):
-        return
-    if use_dtensor and any(
-        param.device_mesh is not first.device_mesh
-        or param.placements != first.placements
-        for param in params[1:]
-    ):
-        return
-
     with torch.no_grad():
-        packed = torch.cat(
-            [param.to_local() if use_dtensor else param.data for param in params]
-        )
+        packed = torch.cat([param.data for param in params])
     offset = 0
     for param in params:
-        rows = param.to_local().shape[0] if use_dtensor else param.shape[0]
-        local = packed[offset : offset + rows]
-        if use_dtensor:
-            param._local_tensor = local
-        else:
-            param.data = local
+        rows = param.shape[0]
+        param.data = packed[offset : offset + rows]
         offset += rows
 
 
@@ -429,45 +411,19 @@ def rows_of_one_buffer(parts: list[torch.Tensor]) -> torch.Tensor | None:
     """``torch.cat(parts)`` without a copy while the parts are still consecutive
     rows of one buffer; None once a move, load or offload gave one its own."""
     first = parts[0]
-    use_dtensor = any(isinstance(part, DTensor) for part in parts)
-    if use_dtensor and not all(isinstance(part, DTensor) for part in parts):
-        return None
-    if use_dtensor and any(
-        part.device_mesh is not first.device_mesh or part.placements != first.placements
-        for part in parts[1:]
-    ):
-        return None
-
-    first_local = first.to_local() if use_dtensor else first
-    storage = first_local.untyped_storage().data_ptr()
-    offset = first_local.storage_offset()
+    storage = first.untyped_storage().data_ptr()
+    offset = first.storage_offset()
     for part in parts:
-        local = part.to_local() if use_dtensor else part
         if (
-            not local.is_contiguous()
-            or local.untyped_storage().data_ptr() != storage
-            or local.storage_offset() != offset
+            not part.is_contiguous()
+            or part.untyped_storage().data_ptr() != storage
+            or part.storage_offset() != offset
             or part.dtype != first.dtype
             or part.shape[1:] != first.shape[1:]
         ):
             return None
-        offset += local.numel()
+        offset += part.numel()
     rows = sum(part.shape[0] for part in parts)
-    if use_dtensor:
-        local_rows = sum(part.to_local().shape[0] for part in parts)
-        local = first_local.as_strided(
-            (local_rows, *first_local.shape[1:]),
-            first_local.stride(),
-            first_local.storage_offset(),
-        )
-        return DTensor.from_local(
-            local,
-            first.device_mesh,
-            first.placements,
-            run_check=False,
-            shape=(rows, *first.shape[1:]),
-            stride=first.stride(),
-        )
     return first.as_strided(
         (rows, *first.shape[1:]), first.stride(), first.storage_offset()
     )

@@ -179,6 +179,9 @@ class ServerArgsAutoTuner:
         if current_platform.is_cpu():
             return
 
+        if current_platform.is_musa():
+            args.use_fsdp_inference = False
+
         if args.performance_mode == "speed":
             logger.info("Applying performance_mode=speed")
             if (
@@ -366,6 +369,7 @@ class ServerArgsAutoTuner:
         if (
             args.performance_mode == "auto"
             and args.num_gpus >= 2
+            and not current_platform.is_musa()
             and not self._explicit_dit_residency
             and self._auto_uses_dit_offload()
             and self._can_apply_fsdp_policy(require_memory_headroom=True)

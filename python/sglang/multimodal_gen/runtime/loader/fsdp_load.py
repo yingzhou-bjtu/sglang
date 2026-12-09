@@ -8,7 +8,6 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
 from types import MethodType
 from typing import Any
 
@@ -75,34 +74,6 @@ from sglang.multimodal_gen.runtime.utils.quantization_utils import (
 logger = init_logger(__name__)
 
 _DTYPE_MISMATCH_EXAMPLE_LIMIT = 3
-
-
-@contextmanager
-def _musa_pinned_dma(
-    tensor: torch.Tensor,
-) -> Generator[tuple[torch.Tensor, bool], None, None]:
-    """Pin CPU tensors only on MUSA and synchronize after the non-blocking copy."""
-    if not (current_platform.is_musa() and tensor.device.type == "cpu"):
-        yield tensor, False
-        return
-
-    yield tensor.pin_memory(), True
-    torch.musa.current_stream().synchronize()
-
-
-def _cast_musa_cpu_tensor(
-    tensor: torch.Tensor, target_dtype: torch.dtype
-) -> torch.Tensor:
-    if not (
-        current_platform.is_musa()
-        and tensor.device.type == "cpu"
-        and tensor.dtype != target_dtype
-    ):
-        return tensor
-
-    # TODO: Remove once torch_musa supports a combined CPU-to-MUSA transfer and
-    # dtype conversion. CUDA/ROCm continue to use the original shared path unchanged.
-    return tensor.to(dtype=target_dtype)
 
 
 def _is_bitsandbytes_quant_config(quant_config: Any | None) -> bool:
@@ -780,13 +751,10 @@ def load_model_from_full_model_state_dict(
                 raise TypeError(
                     f"Rank-local FSDP shard produced for non-DTensor parameter {target_param_name}"
                 )
-            full_tensor = _cast_musa_cpu_tensor(full_tensor, target_dtype)
-            with _musa_pinned_dma(full_tensor) as (transfer_tensor, non_blocking):
-                local_tensor = transfer_tensor.to(
-                    device=checkpoint_load_device,
-                    dtype=target_dtype,
-                    non_blocking=non_blocking,
-                )
+            local_tensor = full_tensor.to(
+                device=checkpoint_load_device,
+                dtype=target_dtype,
+            )
             sharded_tensor = dist_tensor.DTensor.from_local(
                 local_tensor,
                 meta_sharded_param.device_mesh,
@@ -809,8 +777,6 @@ def load_model_from_full_model_state_dict(
             if cpu_offload:
                 sharded_tensor = sharded_tensor.cpu()
         elif not isinstance(meta_sharded_param, dist_tensor.DTensor):
-            full_tensor = _cast_musa_cpu_tensor(full_tensor, target_dtype)
-
             if replicated_group is not None and uses_replicated_copy(full_tensor):
                 full_tensor = replicated_copy_to_device(
                     full_tensor, checkpoint_load_device, replicated_group
