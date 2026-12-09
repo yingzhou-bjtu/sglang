@@ -47,6 +47,13 @@ _SAIL_GPU_ARCHS = (
 
 _DEFAULT_CUDA_HOME = "/usr/local/cuda"
 
+_MUSA_CUDA_COMPAT_HEADERS = (
+    "cuda.h",
+    "cuda_bf16.h",
+    "cuda_fp8.h",
+    "cuda_runtime.h",
+)
+
 
 @cache_once
 def cuda_home() -> str:
@@ -204,7 +211,7 @@ def gpu_arch_name() -> str:
 
 @cache_once
 def toolkit_home() -> pathlib.Path:
-    """The CUDA, ROCm, or MUSA root, derived from the resolved compiler."""
+    """The CUDA/ROCm root, derived from the compiler already resolved."""
     return pathlib.Path(device_compiler_path()).parent.parent
 
 
@@ -260,7 +267,10 @@ def base_cuda_flags() -> List[str]:
     if is_hip_runtime():
         return ["-fPIC", "-D__HIP_PLATFORM_AMD__=1", "-fno-gpu-rdc"]
     if is_musa_runtime():
-        return ["-fPIC", "-x", "musa"]
+        flags = ["-fPIC", "-x", "musa"]
+        for header in _MUSA_CUDA_COMPAT_HEADERS:
+            flags.extend(("-include", header))
+        return flags
     return ["-Xcompiler", "-fPIC"]
 
 
