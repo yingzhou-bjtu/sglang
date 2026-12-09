@@ -26,17 +26,22 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
-#ifndef USE_ROCM
-#if defined(USE_MUSA)
-#ifndef CUDA_VERSION
+#if defined(USE_MUSA) && !defined(CUDA_VERSION)
 #define CUDA_VERSION 0
 #endif
-#endif
+#ifndef USE_ROCM
 #include <cuda.h>
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 #include <cuda_fp8.h>
 #include <cuda_runtime.h>
+#if defined(USE_MUSA)
+#include <musa.h>
+#include <musa_bf16.h>
+#include <musa_fp16.h>
+#include <musa_fp8.h>
+#include <musa_runtime.h>
+#endif
 #elif defined(USE_ROCM)
 #include <hip/hip_bf16.h>
 #include <hip/hip_fp16.h>
