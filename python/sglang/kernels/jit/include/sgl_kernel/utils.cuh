@@ -36,11 +36,6 @@
 #ifndef CUDA_VERSION
 #define CUDA_VERSION 0
 #endif
-#include <musa.h>
-#include <musa_bf16.h>
-#include <musa_fp16.h>
-#include <musa_fp8.h>
-#include <musa_runtime.h>
 #endif
 #elif defined(USE_ROCM)
 #include <hip/hip_bf16.h>
