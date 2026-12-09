@@ -8,6 +8,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from types import MethodType
 from typing import Any
 
@@ -74,6 +75,19 @@ from sglang.multimodal_gen.runtime.utils.quantization_utils import (
 logger = init_logger(__name__)
 
 _DTYPE_MISMATCH_EXAMPLE_LIMIT = 3
+
+
+@contextmanager
+def _musa_pinned_dma(
+    tensor: torch.Tensor,
+) -> Generator[tuple[torch.Tensor, bool], None, None]:
+    """Pin CPU tensors only on MUSA and synchronize after the non-blocking copy."""
+    if not (current_platform.is_musa() and tensor.device.type == "cpu"):
+        yield tensor, False
+        return
+
+    yield tensor.pin_memory(), True
+    torch.musa.current_stream().synchronize()
 
 
 def _is_bitsandbytes_quant_config(quant_config: Any | None) -> bool:
@@ -757,18 +771,12 @@ def load_model_from_full_model_state_dict(
                 and full_tensor.dtype != target_dtype
             ):
                 full_tensor = full_tensor.to(dtype=target_dtype)
-            use_musa_dma = (
-                current_platform.is_musa() and full_tensor.device.type == "cpu"
-            )
-            if use_musa_dma:
-                full_tensor = full_tensor.pin_memory()
-            local_tensor = full_tensor.to(
-                device=checkpoint_load_device,
-                dtype=target_dtype,
-                non_blocking=use_musa_dma,
-            )
-            if use_musa_dma:
-                torch.musa.current_stream().synchronize()
+            with _musa_pinned_dma(full_tensor) as (transfer_tensor, non_blocking):
+                local_tensor = transfer_tensor.to(
+                    device=checkpoint_load_device,
+                    dtype=target_dtype,
+                    non_blocking=non_blocking,
+                )
             sharded_tensor = dist_tensor.DTensor.from_local(
                 local_tensor,
                 meta_sharded_param.device_mesh,
