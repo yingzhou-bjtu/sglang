@@ -8,6 +8,7 @@ from typing import Any
 
 import torch
 import torch.nn as nn
+from torch.distributed.tensor import DTensor
 
 from sglang.kernels.ops.diffusion import (
     FUSED_LINEAR_GELU,
@@ -675,6 +676,8 @@ class WanTransformerBlock(nn.Module):
             and layer.bias is not None
             and not layer.skip_bias_add
             and not layer.gather_output
+            and not isinstance(layer.weight, DTensor)
+            and not isinstance(layer.bias, DTensor)
             for layer in layers
         )
         if not self.qkv_fusable:

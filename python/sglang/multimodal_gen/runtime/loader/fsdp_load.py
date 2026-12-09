@@ -751,10 +751,24 @@ def load_model_from_full_model_state_dict(
                 raise TypeError(
                     f"Rank-local FSDP shard produced for non-DTensor parameter {target_param_name}"
                 )
+            if (
+                current_platform.is_musa()
+                and full_tensor.device.type == "cpu"
+                and full_tensor.dtype != target_dtype
+            ):
+                full_tensor = full_tensor.to(dtype=target_dtype)
+            use_musa_dma = (
+                current_platform.is_musa() and full_tensor.device.type == "cpu"
+            )
+            if use_musa_dma:
+                full_tensor = full_tensor.pin_memory()
             local_tensor = full_tensor.to(
                 device=checkpoint_load_device,
                 dtype=target_dtype,
+                non_blocking=use_musa_dma,
             )
+            if use_musa_dma:
+                torch.musa.current_stream().synchronize()
             sharded_tensor = dist_tensor.DTensor.from_local(
                 local_tensor,
                 meta_sharded_param.device_mesh,
@@ -777,6 +791,16 @@ def load_model_from_full_model_state_dict(
             if cpu_offload:
                 sharded_tensor = sharded_tensor.cpu()
         elif not isinstance(meta_sharded_param, dist_tensor.DTensor):
+            if (
+                current_platform.is_musa()
+                and full_tensor.device.type == "cpu"
+                and full_tensor.dtype != target_dtype
+            ):
+                # TODO: Remove once torch_musa supports a combined CPU-to-MUSA
+                # transfer and dtype conversion. CUDA/ROCm continue to use the
+                # original shared path unchanged.
+                full_tensor = full_tensor.to(dtype=target_dtype)
+
             if replicated_group is not None and uses_replicated_copy(full_tensor):
                 full_tensor = replicated_copy_to_device(
                     full_tensor, checkpoint_load_device, replicated_group
