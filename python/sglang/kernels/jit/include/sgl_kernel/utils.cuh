@@ -28,11 +28,6 @@
 #include <type_traits>
 #ifndef USE_ROCM
 #if defined(USE_MUSA)
-#include <musa.h>
-#include <musa_bf16.h>
-#include <musa_fp16.h>
-#include <musa_fp8.h>
-#include <musa_runtime.h>
 #ifndef CUDA_VERSION
 #define CUDA_VERSION 0
 #endif
