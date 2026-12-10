@@ -8,12 +8,16 @@ on:
         required: false
         type: boolean
         default: true
+      wan_only:
+        description: "Only run the Wan two-GPU suite"
+        type: boolean
+        default: false
 
 env:
   TESTED_SHA: 6f00220108aa0f7d2324c8a2a5ae13bee974d548
 
 concurrency:
-  group: pr-test-musa-${{ inputs.ref || github.ref }}
+  group: pr-test-musa-${{ inputs.ref || github.ref }}${{ inputs.wan_only && '-wan' || '' }}
   cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
 
 jobs:
@@ -89,7 +93,7 @@ jobs:
   # ==================== Multimodal Gen Tests ==================== #
   multimodal-gen-test-1-gpu-musa:
     needs: [check-changes, pr-gate]
-    if: (needs.check-changes.outputs.multimodal_gen == 'true' || inputs.target_stage == 'multimodal-gen-test-1-gpu-musa') && needs.pr-gate.outputs.opted-in != 'false'
+    if: ${{ !inputs.wan_only && (needs.check-changes.outputs.multimodal_gen == 'true' || inputs.target_stage == 'multimodal-gen-test-1-gpu-musa') && needs.pr-gate.outputs.opted-in != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -131,9 +135,10 @@ jobs:
   multimodal-gen-test-2-gpu-musa:
     needs: [check-changes, pr-gate]
     if: (needs.check-changes.outputs.multimodal_gen == 'true' || inputs.target_stage == 'multimodal-gen-test-2-gpu-musa') && needs.pr-gate.outputs.opted-in != 'false'
-    runs-on: s5000-2-gpu-runner
+    runs-on: [self-hosted, temporary, s5000-4-gpu-runner]
     timeout-minutes: 240
     env:
+      MUSA_VISIBLE_DEVICES: "1,2"
       SGLANG_USE_MODELSCOPE: false
       SGLANG_IS_IN_CI: true
       TORCHADA_ENABLE_CPP_OPS: 1
@@ -156,16 +161,12 @@ jobs:
 
       - name: Run diffusion server tests (2-GPU)
         timeout-minutes: 30
-        env:
-          RUNAI_STREAMER_MEMORY_LIMIT: 0
         run: |
-          cd python
-          python3 sglang/multimodal_gen/test/server/musa/run_suite.py \
-            --suite 2-gpu-musa
+          exec "$HOME/.local/bin/run-wan-2gpu"
 
   multimodal-gen-layer-unit-test-musa:
     needs: [check-changes, pr-gate]
-    if: (needs.check-changes.outputs.multimodal_gen == 'true' || inputs.target_stage == 'multimodal-gen-layer-unit-test-musa') && needs.pr-gate.outputs.opted-in != 'false'
+    if: ${{ !inputs.wan_only && (needs.check-changes.outputs.multimodal_gen == 'true' || inputs.target_stage == 'multimodal-gen-layer-unit-test-musa') && needs.pr-gate.outputs.opted-in != 'false' }}
     runs-on: s5000-1-gpu-runner
     timeout-minutes: 240
     env:
@@ -198,7 +199,7 @@ jobs:
 # =============================================== sgl-kernel ====================================================
   sgl-kernel-unit-test-musa:
     needs: [check-changes, pr-gate]
-    if: (needs.check-changes.outputs.sgl_kernel == 'true' || inputs.target_stage == 'sgl-kernel-unit-test-musa') && needs.pr-gate.outputs.opted-in != 'false'
+    if: ${{ !inputs.wan_only && (needs.check-changes.outputs.sgl_kernel == 'true' || inputs.target_stage == 'sgl-kernel-unit-test-musa') && needs.pr-gate.outputs.opted-in != 'false' }}
     runs-on: s5000-1-gpu-runner
     timeout-minutes: 240
     env:
