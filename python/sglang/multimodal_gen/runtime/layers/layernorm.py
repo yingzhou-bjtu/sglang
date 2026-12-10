@@ -357,9 +357,6 @@ class RMSNorm(CustomOp):
             weight = self._get_weight(x.dtype)
             out = F.rms_norm(x, (self.hidden_size,), weight, self.variance_epsilon)
             if out.dtype != x.dtype:
-                # autocast runs normalization ops in fp32, which hands fp32 q/k
-                # to the attention kernels (MATE FA3 rejects them). Keep the
-                # output in the input dtype, as forward_native does.
                 out = out.to(x.dtype)
         out = out.view(shape)
         return out
