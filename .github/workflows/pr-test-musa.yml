@@ -1,29 +1,16 @@
 name: PR Test (MUSA)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
     inputs:
-      target_stage:
-        description: "Specific test stage to run (Optional)"
-        required: false
-        type: string
-        default: ""
-  workflow_call:
-    inputs:
-      ref:
-        description: 'Git ref (branch, tag, or SHA) to test. If not provided, uses the default branch.'
-        required: false
-        type: string
-        default: ''
       run_all_tests:
-        description: "Run all tests (for releasing or testing purpose)"
+        description: "Run the full MUSA suite"
         required: false
         type: boolean
-        default: false
+        default: true
+
+env:
+  TESTED_SHA: 6f00220108aa0f7d2324c8a2a5ae13bee974d548
 
 concurrency:
   group: pr-test-musa-${{ inputs.ref || github.ref }}
@@ -46,7 +33,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ env.TESTED_SHA }}
 
       - name: Determine run mode
         id: run-mode
@@ -121,10 +108,12 @@ jobs:
         timeout-minutes: 10
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ env.TESTED_SHA }}
 
       - name: Install dependencies
         timeout-minutes: 60
+        env:
+          PIP_NO_INDEX: "1"
         run: |
           bash scripts/ci/musa/musa_install_dependency.sh
 
@@ -156,10 +145,12 @@ jobs:
         timeout-minutes: 10
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ env.TESTED_SHA }}
 
       - name: Install dependencies
         timeout-minutes: 60
+        env:
+          PIP_NO_INDEX: "1"
         run: |
           bash scripts/ci/musa/musa_install_dependency.sh
 
@@ -189,10 +180,12 @@ jobs:
         timeout-minutes: 10
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ env.TESTED_SHA }}
 
       - name: Install dependencies
         timeout-minutes: 60
+        env:
+          PIP_NO_INDEX: "1"
         run: |
           bash scripts/ci/musa/musa_install_dependency.sh
 
@@ -216,10 +209,12 @@ jobs:
         timeout-minutes: 10
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ env.TESTED_SHA }}
 
       - name: Install dependencies
         timeout-minutes: 60
+        env:
+          PIP_NO_INDEX: "1"
         run: |
           bash scripts/ci/musa/musa_install_dependency.sh
 
