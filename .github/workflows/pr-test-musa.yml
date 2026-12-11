@@ -14,7 +14,7 @@ on:
         default: false
 
 env:
-  TESTED_SHA: 66f811ea36c977547db02d07304c955c4caaec04
+  TESTED_SHA: e6b2f5a99b68a935740899fb743dc5b9f04243f3
   MUSA_VISIBLE_DEVICES: "3"
 
 concurrency:
