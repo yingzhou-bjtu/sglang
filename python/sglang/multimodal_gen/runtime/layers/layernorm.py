@@ -372,7 +372,7 @@ class RMSNorm(CustomOp):
         else:
             weight = self._get_weight(x.dtype)
             out = F.rms_norm(x, (self.hidden_size,), weight, self.variance_epsilon)
-        out = out.view(shape)
+        out = out.to(x.dtype).view(shape)
         return out
 
     def forward_xpu(

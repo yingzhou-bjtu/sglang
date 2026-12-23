@@ -114,6 +114,7 @@
             "estimated_full_test_time_s": 111.3
         },
         "qwen_image_t2i_musa": {
+            "expected_load_ms": 38834.498022,
             "stages_ms": {
                 "InputValidationStage": 0.09,
                 "TextEncodingStage": 658.4,
@@ -313,6 +314,7 @@
             "estimated_full_test_time_s": 101.5
         },
         "wan2_1_i2v_14b_480P_2gpu_musa": {
+            "expected_load_ms": 40975.429836,
             "stages_ms": {
                 "InputValidationStage": 10.35,
                 "TextEncodingStage": 1098.55,
