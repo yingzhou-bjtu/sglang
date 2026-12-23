@@ -73,6 +73,8 @@ jobs:
       - name: Run sgl-kernel unit tests (MUSA)
         if: steps.gate.outputs.run_job == 'true'
         timeout-minutes: 30
+        env:
+          PYTEST_ADDOPTS: "-p torchada"
         run: |
           pytest test/registered/kernels/ops/speculative/test_eagle_utils.py
           pytest test/registered/kernels/ops/speculative/test_ngram_utils.py
@@ -226,7 +228,7 @@ jobs:
   # ==================== Multimodal: 2-GPU ====================
   nightly-test-multimodal-server-2-gpu-musa:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
-    runs-on: s5000-2-gpu-runner
+    runs-on: ${{ vars.MUSA_WAN_4GPU_DEVICES && 's5000-4-gpu-runner' || 's5000-2-gpu-runner' }}
     timeout-minutes: 240
     env:
       SGLANG_USE_MODELSCOPE: false
@@ -253,6 +255,14 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
+      - name: Select Wan devices
+        if: steps.gate.outputs.run_job == 'true' && vars.MUSA_WAN_4GPU_DEVICES != ''
+        env:
+          DEVICES: ${{ vars.MUSA_WAN_4GPU_DEVICES }}
+        run: |
+          [[ "$DEVICES" =~ ^[0-3],[0-3]$ && "${DEVICES:0:1}" != "${DEVICES:2:1}" ]]
+          echo "MUSA_VISIBLE_DEVICES=$DEVICES" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         timeout-minutes: 30
         if: steps.gate.outputs.run_job == 'true'
@@ -263,6 +273,7 @@ jobs:
         if: steps.gate.outputs.run_job == 'true'
         timeout-minutes: 60
         env:
+          MUSA_MEMCPY_PATH: "6"
           RUNAI_STREAMER_MEMORY_LIMIT: 0
         run: |
           cd python
