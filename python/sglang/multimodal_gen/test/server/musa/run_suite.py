@@ -10,6 +10,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import tabulate
@@ -169,4 +172,15 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    asset_dir = os.environ.get("SGLANG_MUSA_TEST_ASSET_DIR")
+    if not asset_dir:
+        main()
+    else:
+        handler = partial(SimpleHTTPRequestHandler, directory=asset_dir)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            os.environ["SGLANG_MUSA_TEST_ASSET_PORT"] = str(server.server_port)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                main()
+            finally:
+                server.shutdown()

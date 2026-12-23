@@ -50,12 +50,12 @@ jobs:
 
       - name: Determine run mode
         id: run-mode
+        env:
+          RUN_ALL_TESTS: ${{ inputs.run_all_tests || (github.event_name == 'workflow_dispatch' && inputs.target_stage == '' && !inputs.ref) }}
         run: |
-          # Run all tests for workflow_call (when ref input is provided)
-          # Note: github.event_name is inherited from caller, so we detect workflow_call by checking inputs.ref
-          if [[ "${{ inputs.run_all_tests }}" == "true" ]]; then
+          if [[ "$RUN_ALL_TESTS" == "true" ]]; then
             echo "run_all_tests=true" >> $GITHUB_OUTPUT
-            echo "Run mode: ALL TESTS (run_all_tests=${{ inputs.run_all_tests }})"
+            echo "Run mode: ALL TESTS"
           else
             echo "run_all_tests=false" >> $GITHUB_OUTPUT
             echo "Run mode: FILTERED (triggered by ${{ github.event_name }})"
@@ -145,7 +145,7 @@ jobs:
   multimodal-gen-test-2-gpu-musa:
     needs: [check-changes, pr-gate]
     if: (needs.check-changes.outputs.multimodal_gen == 'true' || inputs.target_stage == 'multimodal-gen-test-2-gpu-musa') && needs.pr-gate.outputs.opted-in != 'false'
-    runs-on: s5000-2-gpu-runner
+    runs-on: ${{ vars.MUSA_WAN_4GPU_DEVICES && 's5000-4-gpu-runner' || 's5000-2-gpu-runner' }}
     timeout-minutes: 240
     env:
       SGLANG_USE_MODELSCOPE: false
@@ -161,6 +161,14 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
+      - name: Select Wan devices
+        if: vars.MUSA_WAN_4GPU_DEVICES != ''
+        env:
+          DEVICES: ${{ vars.MUSA_WAN_4GPU_DEVICES }}
+        run: |
+          [[ "$DEVICES" =~ ^[0-3],[0-3]$ && "${DEVICES:0:1}" != "${DEVICES:2:1}" ]]
+          echo "MUSA_VISIBLE_DEVICES=$DEVICES" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         timeout-minutes: 60
         run: |
@@ -169,6 +177,7 @@ jobs:
       - name: Run diffusion server tests (2-GPU)
         timeout-minutes: 30
         env:
+          MUSA_MEMCPY_PATH: "6"
           RUNAI_STREAMER_MEMORY_LIMIT: 0
         run: |
           cd python

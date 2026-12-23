@@ -41,6 +41,7 @@ readonly MUSA_PACKAGING_SPEC="packaging>=23.2"
 readonly MUSA_SETUPTOOLS_SPEC="setuptools<82"
 MUSA_CI_SCRATCH="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/sglang-musa-ci.XXXXXX")"
 MUSA_CI_ISOLATED_USERBASE=""
+offline_bundle=""
 
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
     MUSA_CI_ISOLATED_USERBASE="1"
@@ -53,6 +54,15 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
         echo "${PYTHONUSERBASE}/bin" >> "$GITHUB_PATH"
     fi
     echo "Using task-local Python user base: ${PYTHONUSERBASE}"
+    if [[ -n "${RUNNER_NAME:-}" && -d "/sglang-checkout/ci-offline/$RUNNER_NAME" ]]; then
+        offline_bundle="/sglang-checkout/ci-offline/$RUNNER_NAME"
+        export PIP_NO_INDEX=1 CARGO_NET_OFFLINE=true
+        PIP_INSTALL+=(--find-links "$offline_bundle/wheels")
+        export CARGO_HOME="${MUSA_CI_SCRATCH}/cargo"
+        cp -R "$offline_bundle/cargo" "$CARGO_HOME"
+        (cd "$offline_bundle/assets" && sha256sum -c ../fixtures.sha256)
+        echo "SGLANG_MUSA_TEST_ASSET_DIR=$offline_bundle/assets" >> "$GITHUB_ENV"
+    fi
 fi
 
 if [ -z "${TORCH_EXTENSIONS_DIR:-}" ]; then
@@ -112,6 +122,7 @@ find_bundled_musa_triton() {
 }
 
 download_musa_triton() {
+    [[ -z "$offline_bundle" ]] || { echo "::error::Missing pinned MUSA Triton wheel"; exit 1; }
     local download_dir="${MUSA_CI_SCRATCH}/musa-triton"
     local -a candidates
     mkdir -p "$download_dir"
@@ -137,6 +148,7 @@ find_bundled_torchada() {
 }
 
 download_torchada() {
+    [[ -z "$offline_bundle" ]] || { echo "::error::Missing pinned torchada wheel"; exit 1; }
     local download_dir="${MUSA_CI_SCRATCH}/torchada"
     local -a candidates
     mkdir -p "$download_dir"
@@ -254,8 +266,17 @@ else
     # on the CUDA/AMD CI paths. Idempotent; installs per-user under $HOME/.cargo.
     # Export PATH here because the pip install below runs in this same shell
     # (install_rustup.sh's own export/GITHUB_PATH only reach subsequent steps).
-    bash "${REPO_ROOT}/scripts/ci/utils/install_rustup.sh"
-    export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
+    if [[ -n "$offline_bundle" ]]; then
+        export PATH="$HOME/.cargo/bin:$PATH"
+        RUSTUP_TOOLCHAIN="$(cd "$REPO_ROOT/rust" && rustup show active-toolchain | cut -d' ' -f1)"
+        export RUSTUP_TOOLCHAIN
+        (cd "$REPO_ROOT/rust" && cargo fetch --locked --offline)
+        export GIT_CONFIG_SYSTEM="${MUSA_CI_SCRATCH}/gitconfig"
+        git config --file "$GIT_CONFIG_SYSTEM" "url.file://$offline_bundle/github.com/.insteadOf" https://github.com/
+    else
+        bash "${REPO_ROOT}/scripts/ci/utils/install_rustup.sh"
+        export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
+    fi
 
     cd "${REPO_ROOT}" && "${PIP_INSTALL[@]}" \
         --constraint "$MUSA_CONSTRAINTS" \
