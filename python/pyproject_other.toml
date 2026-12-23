@@ -39,6 +39,7 @@ runtime_base = [
   "interegular",
   "IPython",
   "llguidance>=1.7.6,<2.0.0",
+  "meteorjson>=3.13.0,<4",
   "mistral_common>=1.11.5",
   "modelscope",
   "msgspec",
@@ -46,7 +47,6 @@ runtime_base = [
   "numpy",
   "openai==2.6.1",
   "openai-harmony==0.0.4",
-  "orjson",
   "packaging",
   "partial_json_parser",
   # The Rust image pipeline (dynamo-multimodal) reproduces Pillow 12.x bicubic.
@@ -124,7 +124,7 @@ fastokens = [
 
 # Monokernels for gfx950 (--enable-amd-monokernel); the ROCm image checks out this pin too.
 monokernels_hip = [
-  "sgl-amd-mono @ git+https://github.com/sgl-project/sgl-amd-mono.git@db7d660600d631c1c8870a698f878ee071b9dd78",
+  "sgl-amd-mono @ git+https://github.com/sgl-project/sgl-amd-mono.git@37ea81e84ef81d0044a8e1e010e9babe4d07fe9a",
 ]
 
 # HIP (Heterogeneous-computing Interface for Portability) for AMD
@@ -178,10 +178,12 @@ srt_hpu = ["sglang[runtime_common]"]
 
 # https://docs.sglang.io/hardware-platforms/sail
 srt_sail = [
+  "apache-tvm-ffi==0.1.11",
   "deep_gemm>=1.1.0",
   "flash-attn",
   "flashinfer-python",
   "flash-mla",
+  "pla",
   "sailify==1.0.0",
   "sglang[runtime_common]",
   "torch",
@@ -209,7 +211,6 @@ srt_musa = [
   "mate-mubin==0.2.8.post1",
   "mthreads-ml-py",
   "numpy<2.0",
-  "pyarrow<26",
   "sageattention==0.2.8.post1+musa",
   "sglang[runtime_common]",
   "tilelang_musa==0.1.12+musa.5",

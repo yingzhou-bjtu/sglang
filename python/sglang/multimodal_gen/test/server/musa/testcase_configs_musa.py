@@ -36,13 +36,13 @@ def _url_inputs(params: DiffusionSamplingParams) -> DiffusionSamplingParams:
     if not _asset_port:
         return params
     base = f"http://127.0.0.1:{int(_asset_port)}"
-    return replace(
-        params,
-        image_path=[
-            f"{base}/{urlsplit(url).path.rsplit('/', 1)[-1]}"
-            for url in params.image_path
-        ],
-    )
+
+    def local_url(url: str) -> str:
+        return f"{base}/{urlsplit(url).path.rsplit('/', 1)[-1]}"
+
+    if isinstance(params.image_path, str):
+        return replace(params, image_path=local_url(params.image_path))
+    return replace(params, image_path=[local_url(url) for url in params.image_path])
 
 
 MUSA_TI2I_sampling_params = replace(
@@ -154,8 +154,9 @@ TWO_GPU_MUSA_CASES: list[DiffusionTestCase] = [
             modality="video",
             custom_validator="video",
             num_gpus=2,
+            extras=_asset_args,
         ),
-        TI2V_sampling_params,
+        _url_inputs(TI2V_sampling_params),
         run_consistency_check=False,
     ),
 ]

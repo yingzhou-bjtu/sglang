@@ -37,9 +37,11 @@ readonly MUSA_TRITON_INDEX_URL="https://dl.mthreads.com/repo/api/pypi/pypi/simpl
 readonly MUSA_TORCHADA_VERSION="0.1.118"
 readonly MUSA_TORCHADA_SHA256="6caa7f3d0cf4aa2b25761515ae50763a87e03e50eff2d8dbec52d6a54f0dd6a7"
 readonly MUSA_TORCHADA_INDEX_URL="https://pypi.org/simple"
+readonly MUSA_PACKAGING_SPEC="packaging>=23.2"
 readonly MUSA_SETUPTOOLS_SPEC="setuptools<82"
 MUSA_CI_SCRATCH="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/sglang-musa-ci.XXXXXX")"
 MUSA_CI_ISOLATED_USERBASE=""
+offline_bundle=""
 
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
     MUSA_CI_ISOLATED_USERBASE="1"
@@ -52,30 +54,40 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
         echo "${PYTHONUSERBASE}/bin" >> "$GITHUB_PATH"
     fi
     echo "Using task-local Python user base: ${PYTHONUSERBASE}"
+    if [[ -n "${RUNNER_NAME:-}" && -d "/sglang-checkout/ci-offline/$RUNNER_NAME" ]]; then
+        offline_bundle="/sglang-checkout/ci-offline/$RUNNER_NAME"
+        export PIP_NO_INDEX=1 CARGO_NET_OFFLINE=true
+        PIP_INSTALL+=(--find-links "$offline_bundle/wheels")
+        export CARGO_HOME="${MUSA_CI_SCRATCH}/cargo"
+        cp -R "$offline_bundle/cargo" "$CARGO_HOME"
+        (cd "$offline_bundle/assets" && sha256sum -c ../fixtures.sha256)
+        echo "SGLANG_MUSA_TEST_ASSET_DIR=$offline_bundle/assets" >> "$GITHUB_ENV"
+    fi
+fi
+
+if [ -z "${TORCH_EXTENSIONS_DIR:-}" ]; then
+    if [ -n "${PYTHONUSERBASE:-}" ]; then
+        TORCH_EXTENSIONS_DIR="${PYTHONUSERBASE}/torch_extensions"
+    else
+        TORCH_EXTENSIONS_DIR="${HOME}/.cache/torch_extensions"
+    fi
+fi
+export TORCH_EXTENSIONS_DIR
+mkdir -p "$TORCH_EXTENSIONS_DIR"
+if [ -n "${GITHUB_ENV:-}" ]; then
+    echo "TORCH_EXTENSIONS_DIR=${TORCH_EXTENSIONS_DIR}" >> "$GITHUB_ENV"
 fi
 
 # torchada has an unpinned Torch dependency. Installing it from the public
 # index before the MUSA wheel bundle can pull CUDA Torch and CUDA Triton.
-"${PIP_INSTALL[@]}" --upgrade pip "$MUSA_SETUPTOOLS_SPEC" --user
+"${PIP_INSTALL[@]}" --upgrade pip "$MUSA_PACKAGING_SPEC" "$MUSA_SETUPTOOLS_SPEC" --user
 
-echo "Checking stale torchada extension locks..."
-active_torchada_builds="$(
-    pgrep -af '(^|[[:space:]/])(mcc|ninja)([[:space:]]|$)|torchada_cpp_ops' 2>/dev/null \
-        | awk -v self="$$" '$1 != self'
-)" || true
-if [ -n "$active_torchada_builds" ]; then
-    echo "$active_torchada_builds"
-    echo "::error::Active torchada extension build detected; refusing to remove lock files"
-    exit 1
-fi
-torch_extensions_dir="${HOME}/.cache/torch_extensions"
-if [ -d "$torch_extensions_dir" ]; then
-    find "$torch_extensions_dir" \
-        -path '*/torchada_cpp_ops/lock' \
-        -type f \
-        -print \
-        -delete
-fi
+echo "Removing stale locks from job-local torch extension cache: ${TORCH_EXTENSIONS_DIR}"
+find "$TORCH_EXTENSIONS_DIR" \
+    -path '*/torchada_cpp_ops/lock' \
+    -type f \
+    -print \
+    -delete
 
 WHL_DIR="${WHL_DIR:-/sglang-checkout/whl}"
 MUSA_TRITON_WHEEL=""
@@ -86,24 +98,31 @@ wheel_sha256() {
     sha256sum "$1" | awk '{print $1}'
 }
 
-find_bundled_musa_triton() {
-    local candidate
+find_compatible_bundled_wheel() {
+    local package="$1"
+    local version="$2"
     local -a candidates
     if [ ! -d "$WHL_DIR" ]; then
-        return
+        return 1
     fi
     mapfile -t candidates < <(
-        compgen -G "${WHL_DIR}/triton-${MUSA_TRITON_VERSION}-*.whl" || true
+        compgen -G "${WHL_DIR}/${package}-${version}-*.whl" || true
     )
-    for candidate in "${candidates[@]}"; do
-        if [ "$(wheel_sha256 "$candidate")" = "$MUSA_TRITON_SHA256" ]; then
-            MUSA_TRITON_WHEEL="$candidate"
-            return
-        fi
-    done
+    if [ "${#candidates[@]}" -eq 0 ]; then
+        return 1
+    fi
+    python3 "$STACK_HELPER" select-compatible-wheel "${candidates[@]}"
+}
+
+find_bundled_musa_triton() {
+    local selected
+    if selected="$(find_compatible_bundled_wheel triton "$MUSA_TRITON_VERSION")"; then
+        MUSA_TRITON_WHEEL="$selected"
+    fi
 }
 
 download_musa_triton() {
+    [[ -z "$offline_bundle" ]] || { echo "::error::Missing pinned MUSA Triton wheel"; exit 1; }
     local download_dir="${MUSA_CI_SCRATCH}/musa-triton"
     local -a candidates
     mkdir -p "$download_dir"
@@ -122,23 +141,14 @@ download_musa_triton() {
 }
 
 find_bundled_torchada() {
-    local candidate
-    local -a candidates
-    if [ ! -d "$WHL_DIR" ]; then
-        return
+    local selected
+    if selected="$(find_compatible_bundled_wheel torchada "$MUSA_TORCHADA_VERSION")"; then
+        MUSA_TORCHADA_WHEEL="$selected"
     fi
-    mapfile -t candidates < <(
-        compgen -G "${WHL_DIR}/torchada-${MUSA_TORCHADA_VERSION}-*.whl" || true
-    )
-    for candidate in "${candidates[@]}"; do
-        if [ "$(wheel_sha256 "$candidate")" = "$MUSA_TORCHADA_SHA256" ]; then
-            MUSA_TORCHADA_WHEEL="$candidate"
-            return
-        fi
-    done
 }
 
 download_torchada() {
+    [[ -z "$offline_bundle" ]] || { echo "::error::Missing pinned torchada wheel"; exit 1; }
     local download_dir="${MUSA_CI_SCRATCH}/torchada"
     local -a candidates
     mkdir -p "$download_dir"
@@ -256,8 +266,17 @@ else
     # on the CUDA/AMD CI paths. Idempotent; installs per-user under $HOME/.cargo.
     # Export PATH here because the pip install below runs in this same shell
     # (install_rustup.sh's own export/GITHUB_PATH only reach subsequent steps).
-    bash "${REPO_ROOT}/scripts/ci/utils/install_rustup.sh"
-    export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
+    if [[ -n "$offline_bundle" ]]; then
+        export PATH="$HOME/.cargo/bin:$PATH"
+        RUSTUP_TOOLCHAIN="$(cd "$REPO_ROOT/rust" && rustup show active-toolchain | cut -d' ' -f1)"
+        export RUSTUP_TOOLCHAIN
+        (cd "$REPO_ROOT/rust" && cargo fetch --locked --offline)
+        export GIT_CONFIG_SYSTEM="${MUSA_CI_SCRATCH}/gitconfig"
+        git config --file "$GIT_CONFIG_SYSTEM" "url.file://$offline_bundle/github.com/.insteadOf" https://github.com/
+    else
+        bash "${REPO_ROOT}/scripts/ci/utils/install_rustup.sh"
+        export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
+    fi
 
     cd "${REPO_ROOT}" && "${PIP_INSTALL[@]}" \
         --constraint "$MUSA_CONSTRAINTS" \

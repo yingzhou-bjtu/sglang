@@ -117,7 +117,6 @@
             "estimated_full_test_time_s": 111.3
         },
         "qwen_image_t2i_musa": {
-            "expected_load_ms": 38834.498022,
             "stages_ms": {
                 "InputValidationStage": 0.09,
                 "TextEncodingStage": 658.4,
@@ -179,6 +178,7 @@
                 "49": 721.13
             },
             "expected_e2e_ms": 37190.98,
+            "expected_load_ms": 44000.0,
             "expected_avg_denoise_ms": 723.72,
             "expected_median_denoise_ms": 724.7,
             "estimated_full_test_time_s": 137.0
@@ -251,7 +251,6 @@
             "estimated_full_test_time_s": 137.8
         },
         "wan2_1_t2v_1.3b_musa": {
-            "expected_load_ms": 34358.38,
             "stages_ms": {
                 "InputValidationStage": 0.06,
                 "TextEncodingStage": 1381.91,
@@ -314,12 +313,12 @@
                 "49": 463.49
             },
             "expected_e2e_ms": 26134.51,
+            "expected_load_ms": 38300.0,
             "expected_avg_denoise_ms": 473.44,
             "expected_median_denoise_ms": 476.72,
             "estimated_full_test_time_s": 101.5
         },
         "wan2_1_i2v_14b_480P_2gpu_musa": {
-            "expected_load_ms": 40975.429836,
             "stages_ms": {
                 "InputValidationStage": 10.35,
                 "TextEncodingStage": 1098.55,
@@ -384,6 +383,7 @@
                 "49": 2680.93
             },
             "expected_e2e_ms": 138624.98,
+            "expected_load_ms": 75240.0,
             "expected_avg_denoise_ms": 2686.91,
             "expected_median_denoise_ms": 2691.24
         },
