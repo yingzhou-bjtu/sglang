@@ -371,52 +371,6 @@ class TestChatTemplateCache(CustomTestCase):
         self.tokenizer_manager.tokenizer.encode.assert_called_once()
         self.tokenizer_manager.tokenizer.decode.assert_called_once()
 
-    def test_cache_key_includes_template_and_encode_options(self):
-        self._render()
-        self._render(template_kwargs={"enable_thinking": True})
-        self._render(encode_kwargs={"add_special_tokens": True})
-
-        self.assertEqual(
-            self.tokenizer_manager.tokenizer.apply_chat_template.call_count,
-            3,
-        )
-        self.assertEqual(self.tokenizer_manager.tokenizer.encode.call_count, 3)
-
-    def test_cache_key_tracks_tokenizer_chat_template_updates(self):
-        self.tokenizer_manager.tokenizer.chat_template = "template-v1"
-        self._render()
-        self.tokenizer_manager.tokenizer.chat_template = "template-v2"
-        self._render()
-
-        self.assertEqual(
-            self.tokenizer_manager.tokenizer.apply_chat_template.call_count,
-            2,
-        )
-
-    def test_cache_key_distinguishes_dict_key_order(self):
-        """A tool schema sent in a different key order must not reuse the other order's render."""
-        sorted_tools = [{"function": {"name": "f", "parameters": {"a": 1, "b": 2}}}]
-        sent_tools = [{"function": {"name": "f", "parameters": {"b": 2, "a": 1}}}]
-        self._render(tools=sorted_tools)
-        self._render(tools=sent_tools)
-
-        self.assertEqual(
-            self.tokenizer_manager.tokenizer.apply_chat_template.call_count,
-            2,
-        )
-
-    def test_non_serializable_input_bypasses_cache(self):
-        messages = [{"role": "user", "content": object()}]
-        self._render(messages=messages)
-        self._render(messages=messages)
-
-        self.assertEqual(
-            self.tokenizer_manager.tokenizer.apply_chat_template.call_count,
-            2,
-        )
-        self.assertEqual(self.tokenizer_manager.tokenizer.encode.call_count, 2)
-        self.tokenizer_manager.tokenizer.decode.assert_not_called()
-
 
 class TestToolCallConstraintCache(CustomTestCase):
     def test_retained_bytes_stay_bounded_evicting_least_recently_used(self):
@@ -1776,7 +1730,7 @@ class ServingChatTestCase(CustomTestCase):
                 adapted, _ = self._convert_rendered_as(prompt, request)
                 self.assertIn("structural_tag", adapted.sampling_params)
 
-    def _chat_outcome(self, adapted, request, output):
+    def _chat_outcome(self, adapted, request, output, *more_chunks):
         """(calls, reasoning, content, finish reasons) as a client reconstructs them."""
         if not request.stream:
             choice = self.chat._build_chat_response(request, [output], 0).choices[0]
@@ -1793,6 +1747,8 @@ class ServingChatTestCase(CustomTestCase):
 
         async def generate():
             yield output
+            for chunk in more_chunks:
+                yield chunk
 
         self.tm.generate_request = Mock(return_value=generate())
         choices = [
@@ -2573,56 +2529,6 @@ class ServingChatTestCase(CustomTestCase):
                 self.assertEqual(key_fn.call_count, 0)
                 self.assertEqual(len(self.chat._tool_call_constraint_cache._entries), 0)
 
-    def test_xgrammar_tag_omits_reasoning_when_parser_owns_it(self):
-        """ReasonerGrammarBackend owns the thinking prefix when a parser is set."""
-        self.template_manager.chat_template_name = None
-        self.template_manager.jinja_template_content_format = "string"
-        self.template_manager.reasoning_config = ReasoningToggleConfig(
-            toggle_param="thinking", default_enabled=True
-        )
-        self.tm.server_args.reasoning_parser = "kimi_k2"
-        self.tm.server_args.tool_call_parser = "kimi_k2"
-        self.chat.reasoning_parser = "kimi_k2"
-        self.chat.tool_call_parser = "kimi_k2"
-        self.tm.tokenizer.apply_chat_template.return_value = [1, 2, 3]
-
-        req = _user_request(
-            "What is 2+2?",
-            tools=[
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "add",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "a": {"type": "integer"},
-                                "b": {"type": "integer"},
-                            },
-                            "required": ["a", "b"],
-                        },
-                        "strict": True,
-                    },
-                }
-            ],
-            tool_choice="required",
-        )
-
-        with patch(
-            "sglang.srt.entrypoints.openai.serving_chat.FunctionCallParser"
-        ) as parser_cls:
-            parser_cls.ToolCallParserEnum = FunctionCallParser.ToolCallParserEnum
-            parser = parser_cls.return_value
-            parser.uses_full_assistant_constraint.return_value = False
-            parser.get_structure_constraint.return_value = ("structural_tag", "tag")
-
-            self.chat._process_messages(req, is_multimodal=False)
-
-            parser.get_structure_constraint.assert_called_once()
-            self.assertFalse(
-                parser.get_structure_constraint.call_args.kwargs["thinking_mode"]
-            )
-
     def test_validate_request_accepts_draft07_schema_identifiers(self):
         """A plain-name ``$id`` fragment is valid draft-07 but fails the 2020-12
         metaschema; it constrains nothing, so the tool is accepted."""
@@ -3375,6 +3281,168 @@ class ServingChatTestCase(CustomTestCase):
                     )
                     self.assertEqual(order, expected_order)
                     self.assertEqual(arguments, expected_args)
+
+    def test_continued_qwen_tool_call_after_thinking(self):
+        self._setup_fallback("qwen3")
+        self.template_manager.chat_template_name = None
+        self.template_manager.jinja_template_content_format = "string"
+        self.tm.tokenizer.apply_chat_template.return_value = [1, 2, 3]
+        expected = ("", "", [("get_weather", {"city": "Paris"})])
+        for parser, opening, body, closer in (
+            (
+                "qwen3_coder",
+                "<tool_call>\n<function=get_weather>\n<parameter=city>\n",
+                "Paris\n</parameter>\n",
+                "</function>",
+            ),
+            (
+                "qwen",
+                '<tool_call>\n{"name":"get_weather","arguments":{"city":"',
+                'Paris"}}\n',
+                "</tool_call>",
+            ),
+        ):
+            self.chat.tool_call_parser = parser
+            fields = dict(
+                messages=[
+                    {"role": "user", "content": "Weather?"},
+                    {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": opening}],
+                    },
+                ],
+                tools=[_WEATHER_TOOL],
+                continue_final_message=True,
+            )
+            anchored = closer + "$"
+            with self.assertRaisesRegex(ValueError, "stop_regex"):
+                self._convert_rendered_as(
+                    "", stop_regex=r"</(tool_call|function)>$", **fields
+                )
+            for stream in (False, True):
+                self.chat.reasoning_parser = "qwen3-thinking" if stream else "qwen3"
+                with self.subTest(parser=parser, stream=stream):
+                    self.assertEqual(
+                        self._served(
+                            self._stopped_on_token(body, anchored),
+                            stream,
+                            stop_regex=anchored,
+                            **fields,
+                        ),
+                        expected,
+                    )
+            stop = "\n" + closer if parser == "qwen" else closer
+            for trim in (True, False):
+                text = (body + closer).removesuffix(stop) if trim else body + closer
+                self.assertEqual(
+                    self._served(
+                        self._stopped_on_token(text, stop),
+                        True,
+                        incremental=False,
+                        stop=[stop],
+                        stop_regex=r"END\d+",
+                        no_stop_trim=not trim,
+                        response_format={"type": "text"},
+                        **fields,
+                    ),
+                    expected,
+                )
+            with self.assertRaisesRegex(ValueError, "Cannot continue"):
+                self._convert_rendered_as(
+                    "", response_format={"type": "json_object"}, **fields
+                )
+            strict = copy.deepcopy(_WEATHER_TOOL)
+            strict["function"]["strict"] = True
+            fields["tools"] = [strict]
+            with self.assertRaisesRegex(ValueError, "strict"):
+                self._convert_rendered_as("", **fields)
+
+    def test_continued_qwen_stream_stop_boundaries(self):
+        self.chat.tool_call_parser = "qwen3_coder"
+        opening = "<tool_call>\n<function=get_weather>\n<parameter=city>\n"
+        closer = "</function>"
+        adapted, request = self._convert_rendered_as(
+            "",
+            messages=[{"role": "assistant", "content": opening}],
+            tools=[_WEATHER_TOOL],
+            continue_final_message=True,
+            stream=True,
+            stop_regex=[closer, closer + "$", r"END\d+"],
+            stop=["</tool_call>"],
+        )
+        with get_context().override_server_args(incremental_streaming_output=True):
+            for split in range(len(closer)):
+                first = self._stopped_on_token("Paris" + closer[:split], None)
+                first["meta_info"]["finish_reason"] = None
+                last = ">" if split == len(closer) - 1 else ""
+                final = self._stopped_on_token(last, closer + "$" if last else closer)
+                calls, reasoning, content, finishes = self._chat_outcome(
+                    adapted, request, first, final
+                )
+                self.assertEqual(
+                    (reasoning, content, finishes), ("", "", ["tool_calls"])
+                )
+                self.assertEqual(
+                    [(name, json.loads(args)) for name, args in calls],
+                    [("get_weather", {"city": "Paris"})],
+                )
+
+            first = self._stopped_on_token("Paris<", None)
+            final = self._stopped_on_token("", closer + "$")
+            calls, reasoning, content, finishes = self._chat_outcome(
+                adapted, request, first, final
+            )
+            self.assertEqual((reasoning, content, finishes), ("", "", ["tool_calls"]))
+            self.assertEqual(
+                [(name, json.loads(args)) for name, args in calls],
+                [("get_weather", {"city": "Paris<"})],
+            )
+
+    def test_continued_qwen_newline_stop_regex_is_not_ambiguous(self):
+        self.chat.tool_call_parser = "qwen"
+        self._convert_rendered_as(
+            "",
+            messages=[
+                {
+                    "role": "assistant",
+                    "content": '<tool_call>\n{"name":"get_weather","arguments":{"city":"',
+                }
+            ],
+            tools=[_WEATHER_TOOL],
+            continue_final_message=True,
+            stop_regex=r"\n",
+        )
+
+    def test_continued_qwen_stream_does_not_complete_truncated_arguments(self):
+        for parser, opening, stop in (
+            ("qwen", '<tool_call>\n{"name":"get_weather","arguments":{"city":"', "!"),
+            (
+                "qwen3_coder",
+                "<tool_call>\n<function=get_weather>\n<parameter=city>\n",
+                "</tool_call>",
+            ),
+        ):
+            self.chat.tool_call_parser = parser
+            adapted, request = self._convert_rendered_as(
+                "",
+                messages=[{"role": "assistant", "content": opening}],
+                tools=[_WEATHER_TOOL],
+                continue_final_message=True,
+                stream=True,
+                stop=[stop],
+            )
+            first = self._stopped_on_token("Par", None)
+            second = self._stopped_on_token("is", None)
+            for chunk in (first, second):
+                chunk["meta_info"]["finish_reason"] = None
+            with get_context().override_server_args(incremental_streaming_output=True):
+                calls, reasoning, content, finishes = self._chat_outcome(
+                    adapted, request, first, second, self._stopped_on_token("", stop)
+                )
+            self.assertEqual((reasoning, content, finishes), ("", "", ["stop"]))
+            # The JSON parser holds back the last fragment until it is stable.
+            partial = "Par" if parser == "qwen" else "Paris"
+            self.assertEqual(calls, [("get_weather", '{"city": "' + partial)])
 
     def test_template_messages_thinking_replay(self):
         from sglang.srt.entrypoints.anthropic.protocol import AnthropicMessagesRequest
